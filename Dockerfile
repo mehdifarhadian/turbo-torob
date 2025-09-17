@@ -6,6 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
+# Install system deps + gdown in one layer
 RUN apt-get update && apt-get install -y \
     build-essential \
     python3-dev \
@@ -13,19 +14,19 @@ RUN apt-get update && apt-get install -y \
     curl \
     wget \
     unzip \
+    && pip install --no-cache-dir --upgrade pip gdown \
     && rm -rf /var/lib/apt/lists/*
 
 # -------- Download parquet data --------
 RUN mkdir -p /app/data && \
-    curl -L "https://drive.google.com/uc?export=download&id=1W4mSI33IbeKkWztK3XmE05F7m4tNYDYu" \
-    -o /app/data/products_data.zip && \
-    unzip /app/data/products_data.zip -d /app/data && \
-    rm /app/data/products_data.zip
+    gdown "https://drive.google.com/uc?id=1W4mSI33IbeKkWztK3XmE05F7m4tNYDYu" -O /app/data/products_data.tar.gz && \
+    tar -xzf /app/data/products_data.tar.gz -C /app/data && \
+    rm /app/data/products_data.tar.gz
 # ---------------------------------------------------------------
 
 COPY requirements.txt .
 
-RUN pip install --upgrade pip && pip install -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src/ ./src
 

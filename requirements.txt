@@ -1,5 +1,6 @@
 fastapi==0.116.2
 logfire==4.7.0
+logfire[fastapi]
 pydantic==2.11.9
 pydantic_ai==1.0.8
 python-dotenv==1.1.1
