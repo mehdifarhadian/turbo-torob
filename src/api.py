@@ -1,10 +1,35 @@
-from fastapi import APIRouter
-from schemas import ChatRequest, ChatResponse
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from .schemas import ChatRequest, ChatResponse
+from .agent import MasterAgentSystem
+import json
+
 
 router = APIRouter()
+master_agent_system = MasterAgentSystem()
+security = HTTPBasic()
+
+
+def basic_auth(credentials: HTTPBasicCredentials = Depends(security)):
+    correct_username = "torob"
+    correct_password = "qwertyuiop"
+    if not (
+        credentials.username == correct_username
+        and credentials.password == correct_password
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    return credentials
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat(req: ChatRequest):
-    # Extract the latest message of type "text" to process
-    return ChatResponse(message="pong", base_random_keys=[], member_random_keys=[])
+def chat(req: ChatRequest, credentials: HTTPBasicCredentials = Depends(basic_auth)):
+    with open("src/request_logs.txt", "a", encoding="utf-8") as log_file:
+        json.dump(req.dict(), log_file, ensure_ascii=False)
+        log_file.write("\n")
+
+    result = master_agent_system.process_request(req)
+    return result

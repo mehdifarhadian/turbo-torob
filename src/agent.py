@@ -1,11 +1,11 @@
 import os
 import logfire
-import prompts
+from . import prompts
 from pydantic_ai import Agent
 from dotenv import load_dotenv
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
-from schemas import (
+from .schemas import (
     ScenarioType,
     ChatRequest,
     ChatResponse,
@@ -16,16 +16,10 @@ load_dotenv()
 
 TOROB_API_KEY = os.getenv("TOROB_API_KEY")
 TOROB_API_URL = os.getenv("TOROB_API_URL")
-LOGFIRE_TOKEN = os.getenv("LOGFIRE_TOKEN")
-LOGFIRE_ENV = os.getenv("LOGFIRE_ENV", "local")
-
-logfire.configure(
-    service_name="turbo torob", token=LOGFIRE_TOKEN, environment=LOGFIRE_ENV
-)
-
-logfire.instrument_pydantic_ai()
 
 provider = OpenAIProvider(api_key=TOROB_API_KEY, base_url=TOROB_API_URL)
+
+logfire.instrument_pydantic_ai()
 
 
 class ConnectionCheckAgent:
