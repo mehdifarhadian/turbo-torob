@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from .schemas import ChatRequest, ChatResponse
 from .agent import MasterAgentSystem
+from fastapi.responses import FileResponse
 import json
 
 
@@ -38,3 +39,11 @@ def chat(req: ChatRequest, credentials: HTTPBasicCredentials = Depends(basic_aut
 @router.get("/check")
 def check():
     return {"status": "running"}
+
+
+@router.get("/download")
+def download():
+    file_path = "src/request_logs.txt"
+    return FileResponse(
+        path=file_path, filename="request_logs.txt", media_type="text/plain"
+    )
