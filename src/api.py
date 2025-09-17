@@ -33,3 +33,8 @@ def chat(req: ChatRequest, credentials: HTTPBasicCredentials = Depends(basic_aut
 
     result = master_agent_system.process_request(req)
     return result
+
+
+@router.get("/check")
+def check():
+    return {"status": "running"}
