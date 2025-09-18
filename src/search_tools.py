@@ -22,7 +22,7 @@ BASE_PRODUCTS = pd.read_parquet(os.path.join(PARQUET_DIR, "base_products.parquet
 
 print("Loading FAISS index and metadata...")
 INDEX = faiss.read_index(os.path.join(OUT_DIR, "products.index"))
-EMBEDDINGS = np.load(os.path.join(OUT_DIR, "products_embeddings.npy"))
+# EMBEDDINGS = np.load(os.path.join(OUT_DIR, "products_embeddings.npy"))
 with open(os.path.join(OUT_DIR, "products_ids.json"), "r", encoding="utf-8") as f:
     IDS = json.load(f)
 
