@@ -1,2 +1,0 @@
-{"chat_id": "chat1", "messages": [{"type": "text", "content": "return member random key: abc-def-123"}]}
-{"chat_id": "chat1", "messages": [{"type": "text", "content": "return member random key: abc-def-123"}]}

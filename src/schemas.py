@@ -22,6 +22,7 @@ class ChatResponse(BaseModel):
 class ScenarioType(str, Enum):
     CONNECTION_CHECK = "CONNECTION_CHECK"
     SPECIFIC_BASE_RANDOM_KEY = "SPECIFIC_BASE_RANDOM_KEY"
+    UNDEFINED = "UNDEFINED"
 
 
 class RoutingDecision(BaseModel):

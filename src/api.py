@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from .schemas import ChatRequest, ChatResponse
-from .agent import MasterAgentSystem
+from .agents import MasterAgentSystem
 from fastapi.responses import FileResponse
 import json
 
@@ -46,4 +46,12 @@ def download():
     file_path = "src/request_logs.txt"
     return FileResponse(
         path=file_path, filename="request_logs.txt", media_type="text/plain"
+    )
+
+
+@router.get("/download2")
+def download2():
+    file_path = "src/product_search.txt"
+    return FileResponse(
+        path=file_path, filename="product_search.txt", media_type="text/plain"
     )

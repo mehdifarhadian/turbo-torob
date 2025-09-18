@@ -1,5 +1,6 @@
-from agent import MasterAgentSystem
-from schemas import ChatRequest, ChatMessage
+from src.agents import MasterAgentSystem
+from src.schemas import ChatRequest, ChatMessage
+from src.search_tools import product_search_tool
 
 
 def test_master_agent():
@@ -36,4 +37,13 @@ def test_master_agent():
         print(response)
 
 
-test_master_agent()
+def test_search_function():
+
+    queries = ["لطفاً دراور چهار کشو (کد D14) را برای من تهیه کنید."]
+
+    for query in queries:
+        results = product_search_tool(query, top_k=10)
+        print(results)
+
+
+test_search_function()
