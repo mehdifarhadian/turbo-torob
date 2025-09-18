@@ -22,8 +22,8 @@ RUN mkdir -p /app/data/index && \
 RUN mkdir -p /app/data/index && \
     gdown "https://drive.google.com/uc?id=16Jj0nszNmICZB2wTZ_1ZemISgy56fTUQ" -O /app/data/index/products_ids.json
 
-RUN mkdir -p /app/data/index && \
-    gdown "https://drive.google.com/uc?id=1U6dPc_H6xgePfFcFNxbpmm3Lct1l2IL-" -O /app/data/index/products_embeddings.npy
+# RUN mkdir -p /app/data/index && \
+#     gdown "https://drive.google.com/uc?id=1U6dPc_H6xgePfFcFNxbpmm3Lct1l2IL-" -O /app/data/index/products_embeddings.npy
 
 # ---------------------------------------------------------------
 
