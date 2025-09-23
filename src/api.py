@@ -70,3 +70,18 @@ def download():
         except Exception:
             print(f"/download endpoint error: {e}")
         raise HTTPException(status_code=500, detail=f"Internal server error: {e}")
+
+
+@router.get("/truncate_logs")
+def truncate_logs():
+    try:
+        # deleting request_logs.json, product_search.json, responses.json
+        open("data/request_logs.json", "w").close()
+        open("data/product_search.json", "w").close()
+        open("data/responses.json", "w").close()
+    except Exception as e:
+        try:
+            logfire.error(f"/truncate_logs endpoint error: {e}")
+        except Exception:
+            print(f"/truncate_logs endpoint error: {e}")
+        raise HTTPException(status_code=500, detail=f"Internal server error: {e}")
