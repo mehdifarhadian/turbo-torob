@@ -6,13 +6,13 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# RUN pip install --no-cache-dir --upgrade pip gdown
+RUN pip install --no-cache-dir --upgrade pip gdown
 
 # -------- Download parquet data --------
-# RUN mkdir -p /app/data && \
-#     gdown "https://drive.google.com/uc?id=1W4mSI33IbeKkWztK3XmE05F7m4tNYDYu" -O /app/data/products_data.tar.gz && \
-#     tar -xzf /app/data/products_data.tar.gz -C /app/data && \
-#     rm /app/data/products_data.tar.gz
+RUN mkdir -p /app/data && \
+    gdown "https://drive.google.com/uc?id=1W4mSI33IbeKkWztK3XmE05F7m4tNYDYu" -O /app/data/products_data.tar.gz && \
+    tar -xzf /app/data/products_data.tar.gz -C /app/data && \
+    rm /app/data/products_data.tar.gz
 # ---------------------------------------------------------------
 
 # -------- Download index data --------

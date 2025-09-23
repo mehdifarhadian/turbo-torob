@@ -3,7 +3,10 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from .schemas import ChatRequest, ChatResponse
 from .agents import MasterAgentSystem
 from fastapi.responses import FileResponse
-import json
+from fastapi.responses import StreamingResponse
+import io
+import zipfile
+import logfire
 
 
 router = APIRouter()
@@ -28,12 +31,15 @@ def basic_auth(credentials: HTTPBasicCredentials = Depends(security)):
 
 @router.post("/chat", response_model=ChatResponse)
 def chat(req: ChatRequest, credentials: HTTPBasicCredentials = Depends(basic_auth)):
-    with open("src/request_logs.txt", "a", encoding="utf-8") as log_file:
-        json.dump(req.dict(), log_file, ensure_ascii=False)
-        log_file.write("\n")
-
-    result = master_agent_system.process_request(req)
-    return result
+    try:
+        result = master_agent_system.process_request(req)
+        return result
+    except Exception as e:
+        try:
+            logfire.error(f"/chat endpoint error: {e}")
+        except Exception:
+            print(f"/chat endpoint error: {e}")
+        raise HTTPException(status_code=500, detail=f"Internal server error: {e}")
 
 
 @router.get("/check")
@@ -43,15 +49,24 @@ def check():
 
 @router.get("/download")
 def download():
-    file_path = "src/request_logs.txt"
-    return FileResponse(
-        path=file_path, filename="request_logs.txt", media_type="text/plain"
-    )
+    try:
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zipf:
+            zipf.write("data/request_logs.json", arcname="request_logs.json")
+            zipf.write("data/product_search.json", arcname="product_search.json")
+            zipf.write("data/responses.json", arcname="responses.json")
 
+        zip_buffer.seek(0)
 
-@router.get("/download2")
-def download2():
-    file_path = "src/product_search.txt"
-    return FileResponse(
-        path=file_path, filename="product_search.txt", media_type="text/plain"
-    )
+        return StreamingResponse(
+            zip_buffer,
+            media_type="application/x-zip-compressed",
+            headers={"Content-Disposition": "attachment; filename=archive.zip"},
+        )
+
+    except Exception as e:
+        try:
+            logfire.error(f"/download endpoint error: {e}")
+        except Exception:
+            print(f"/download endpoint error: {e}")
+        raise HTTPException(status_code=500, detail=f"Internal server error: {e}")

@@ -2,7 +2,7 @@ import os
 import logfire
 import json
 from src import prompts
-from pydantic_ai import Agent
+from pydantic_ai import Agent, UsageLimits, UsageLimitExceeded
 from dotenv import load_dotenv
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai import Tool
@@ -35,8 +35,14 @@ class ConnectionCheckAgent:
         )
 
     def process(self, request: ChatRequest) -> ChatResponse:
-        result = self.agent.run_sync(request.messages[-1].content)
-        return result.output
+        try:
+            result = self.agent.run_sync(
+                request.messages[-1].content,
+                usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+            )
+            return result.output
+        except UsageLimitExceeded as e:
+            raise Exception("Usage limit exceeded")
 
 
 class SpecificBaseRandomKeyAgent:
@@ -56,8 +62,41 @@ class SpecificBaseRandomKeyAgent:
         )
 
     def process(self, request: ChatRequest) -> ChatResponse:
-        result = self.agent.run_sync(request.messages[-1].content)
-        return result.output
+        try:
+            result = self.agent.run_sync(
+                request.messages[-1].content,
+                usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+            )
+            return result.output
+        except UsageLimitExceeded as e:
+            raise Exception("Usage limit exceeded")
+
+
+class PropertySearchAgent:
+    def __init__(self, provider: OpenAIProvider):
+        self.scenario = ScenarioType.PROPERTY_SEARCH
+        self.agent = Agent(
+            model=OpenAIChatModel("gpt-4o-mini", provider=provider),
+            system_prompt=prompts.Property_Search_Agent_Prompt,
+            output_type=ChatResponse,
+            tools=[
+                Tool(
+                    name="product_search",
+                    function=product_search_tool,
+                    description="Search for a product by name or attributes and return its base random key(s).",
+                )
+            ],
+        )
+
+    def process(self, request: ChatRequest) -> ChatResponse:
+        try:
+            result = self.agent.run_sync(
+                request.messages[-1].content,
+                usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+            )
+            return result.output
+        except UsageLimitExceeded as e:
+            raise Exception("Usage limit exceeded")
 
 
 class MasterAgentSystem:
@@ -71,29 +110,67 @@ class MasterAgentSystem:
         self.specialized_agents = {
             ScenarioType.CONNECTION_CHECK: ConnectionCheckAgent(provider),
             ScenarioType.SPECIFIC_BASE_RANDOM_KEY: SpecificBaseRandomKeyAgent(provider),
+            ScenarioType.PROPERTY_SEARCH: PropertySearchAgent(provider),
         }
 
     def process_request(self, request: ChatRequest) -> ChatResponse:
-        routing_result = self.master_agent.run_sync(request.messages[-1].content)
-        routing_decision = routing_result.output
-
-        if routing_decision.scenario not in self.specialized_agents:
-            return ChatResponse(
-                message="UNDEFINED scenario. No specialized agent available.",
-                base_random_keys=[],
-                member_random_keys=[],
-            )
-        else:
-            with open("src/request_logs.txt", "a", encoding="utf-8") as log_file:
+        # Log request
+        try:
+            with open("data/request_logs.json", "a", encoding="utf-8") as log_file:
                 json.dump(
-                    {"scenario": routing_decision.scenario},
+                    request.dict(),
                     log_file,
                     ensure_ascii=False,
                 )
                 log_file.write("\n")
+        except Exception as e:
+            try:
+                logfire.error(f"Error logging request: {e}")
+            except Exception:
+                print(f"Error logging request: {e}")
 
-        specialized_agent = self.specialized_agents[routing_decision.scenario]
+        try:
+            routing_result = self.master_agent.run_sync(
+                request.messages[-1].content,
+                usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+            )
+            routing_decision = routing_result.output
+            # Log scenario
+            try:
+                with open("data/request_logs.json", "a", encoding="utf-8") as log_file:
+                    json.dump(
+                        {"scenario": routing_decision.scenario},
+                        log_file,
+                        ensure_ascii=False,
+                    )
+                    log_file.write("\n")
+            except Exception as e:
+                try:
+                    logfire.error(f"Error logging scenario: {e}")
+                except Exception:
+                    print(f"Error logging scenario: {e}")
 
-        response_content = specialized_agent.process(request)
+            if routing_decision.scenario not in self.specialized_agents:
+                return ChatResponse(
+                    message="UNDEFINED scenario. No specialized agent available.",
+                    base_random_keys=[],
+                    member_random_keys=[],
+                )
 
-        return response_content
+            specialized_agent = self.specialized_agents[routing_decision.scenario]
+            response_content = specialized_agent.process(request)
+
+            # Log response
+            try:
+                with open("data/responses.json", "a", encoding="utf-8") as log_file:
+                    json.dump(response_content.dict(), log_file, ensure_ascii=False)
+                    log_file.write("\n")
+            except Exception as e:
+                try:
+                    logfire.error(f"Error logging response: {e}")
+                except Exception:
+                    print(f"Error logging response: {e}")
+
+            return response_content
+        except UsageLimitExceeded as e:
+            raise Exception("Usage limit exceeded")

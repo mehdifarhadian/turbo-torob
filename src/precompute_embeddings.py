@@ -1,95 +1,110 @@
 import os
 import json
-import numpy as np
 import pandas as pd
-from sentence_transformers import SentenceTransformer
-import faiss
+import psycopg2
+import datetime
+from psycopg2.extras import execute_values
+from openai import OpenAI, embeddings
 from tqdm import tqdm
-import torch
+from dotenv import load_dotenv
 
-device = "cuda" if torch.cuda.is_available() else "cpu"
+load_dotenv()
 
 # === CONFIG ===
 PARQUET_DIR = "data"
-OUT_DIR = "data/index"
-MODEL_NAME = "distiluse-base-multilingual-cased-v2"
-BATCH_SIZE = 256
-BASE_PRODUCTS = pd.read_parquet(os.path.join(PARQUET_DIR, "base_products.parquet"))
+OUT_DIR = "data/backup"
+MODEL_NAME = "text-embedding-3-small"
+BATCH_SIZE = 512
+TOROB_API_KEY = os.getenv("TOROB_API_KEY")
+TOROB_API_URL = os.getenv("TOROB_API_URL")
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+client = OpenAI(
+    api_key=TOROB_API_KEY,
+    base_url=TOROB_API_URL,
+)
+
+# Connect to Postgres
+conn = psycopg2.connect(DATABASE_URL)
+conn.autocommit = True
+cur = conn.cursor()
+
+# Load parquet
+base_products = pd.read_parquet(os.path.join(PARQUET_DIR, "base_products.parquet"))
+categories = pd.read_parquet(os.path.join(PARQUET_DIR, "categories.parquet"))
+brands = pd.read_parquet(os.path.join(PARQUET_DIR, "brands.parquet"))
+
+categories = categories.set_index("id")[
+    [
+        "title",
+        "parent_id",
+    ]
+].to_dict(orient="index")
+brands = brands.set_index("id")["title"].to_dict()
+
+
 os.makedirs(OUT_DIR, exist_ok=True)
 
-# ---------------------------
-# Helpers
-# ---------------------------
 
-
-def build_text(row, brands_map=None, categories_map=None, cities_map=None):
-    """Build rich text for embedding"""
+def build_text(row, brands_map=None, categories_map=None):
     parts = []
     if row.get("persian_name"):
         parts.append(str(row["persian_name"]))
     if row.get("english_name"):
         parts.append(str(row["english_name"]))
-    if brands_map and row.get("brand_id") in brands_map:
-        parts.append("برند " + str(brands_map[row["brand_id"]]))
-    if categories_map and row.get("category_id") in categories_map:
-        parts.append("دسته‌بندی " + str(categories_map[row["category_id"]]))
-    if cities_map and row.get("city_id") in cities_map:
-        parts.append("شهر " + str(cities_map[row["city_id"]]))
-    return "، ".join(parts)
+    if brands_map and row.get("brand_id") in brands_map and row.get("brand_id") != -1:
+        parts.append(str(brands_map[row["brand_id"]]))
+    if (
+        categories_map
+        and row.get("category_id") in categories_map
+        and row.get("category_id") != -1
+    ):
+        parts.append(str(categories_map[row["category_id"]]["title"]))
+
+    return ", ".join(parts)
 
 
-def load_lookup_map(df, id_col="id", name_col="title"):
-    if df is None:
-        return {}
-    return {r[id_col]: r[name_col] for _, r in df.iterrows()}
-
-
-# ---------------------------
-# Precompute embeddings & FAISS index
-# ---------------------------
+def embed_batch(texts):
+    resp = client.embeddings.create(model=MODEL_NAME, input=texts)
+    return [d.embedding for d in resp.data]
 
 
 def precompute_embeddings():
-    # Load tables
-    base_products = pd.read_parquet(os.path.join(PARQUET_DIR, "base_products.parquet"))
-    brands = pd.read_parquet(os.path.join(PARQUET_DIR, "brands.parquet"))
-    categories = pd.read_parquet(os.path.join(PARQUET_DIR, "categories.parquet"))
-    cities = pd.read_parquet(os.path.join(PARQUET_DIR, "cities.parquet"))
-
-    # Lookup maps
-    brand_map = load_lookup_map(brands, id_col="id", name_col="title")
-    category_map = load_lookup_map(categories, id_col="id", name_col="title")
-    city_map = load_lookup_map(cities, id_col="id", name_col="name")
-
-    # Build product texts
     texts = []
     ids = []
+
     for _, row in base_products.iterrows():
-        text = build_text(row, brand_map, category_map, city_map)
-        texts.append(text)
-        ids.append(row["random_key"])  # unique identifier
+        texts.append(build_text(row, brands_map=brands, categories_map=categories))
+        ids.append(row["random_key"])
 
-    print(f"Loaded {len(texts)} product texts. Loading embedding model...")
-    model = SentenceTransformer(MODEL_NAME, device=device)
+    backup_rows = []
+    counter = 1
+    for i in tqdm(range(0, len(texts), BATCH_SIZE)):
+        batch_texts = texts[i : i + BATCH_SIZE]
+        batch_ids = ids[i : i + BATCH_SIZE]
+        embeddings = embed_batch(batch_texts)
 
-    # Encode embeddings in batches
-    embeddings = model.encode(
-        texts, batch_size=BATCH_SIZE, show_progress_bar=True, convert_to_numpy=True
-    )
+        print(
+            f"Batch {counter}: Processed {len(batch_texts)} items.",
+            datetime.datetime.now(),
+        )
 
-    # Normalize for cosine similarity
-    faiss.normalize_L2(embeddings)
-    dim = embeddings.shape[1]
-    print("Embedding shape:", embeddings.shape, "dim:", dim)
+        for pid, emb in zip(batch_ids, embeddings):
+            backup_rows.append({"id": pid, "embedding": emb})
 
-    # Build FAISS index
-    index = faiss.IndexFlatIP(dim)
-    index.add(embeddings)  # type: ignore
+        if len(backup_rows) > 10000:
+            df = pd.DataFrame(backup_rows)
+            df.to_parquet(
+                f"{OUT_DIR}/products_embeddings_{counter}.parquet", engine="pyarrow"
+            )
+            print(f"Batch {counter}: Backed up.", datetime.datetime.now())
+            backup_rows.clear()
+        counter += 1
 
-    # Save everything
-    faiss.write_index(index, os.path.join(OUT_DIR, "products.index"))
-    np.save(os.path.join(OUT_DIR, "products_embeddings.npy"), embeddings)
-    with open(os.path.join(OUT_DIR, "products_ids.json"), "w", encoding="utf-8") as f:
-        json.dump(ids, f, ensure_ascii=False)
-
-    print("Saved FAISS index, embeddings, and IDs.")
+    if backup_rows:
+        df = pd.DataFrame(backup_rows)
+        df.to_parquet(
+            f"{OUT_DIR}/products_embeddings_{counter}.parquet", engine="pyarrow"
+        )
+        print(f"Batch {counter}: Backed up.", datetime.datetime.now())
+        backup_rows.clear()

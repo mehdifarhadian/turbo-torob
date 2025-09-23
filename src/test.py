@@ -1,6 +1,11 @@
 from src.agents import MasterAgentSystem
 from src.schemas import ChatRequest, ChatMessage
 from src.search_tools import product_search_tool
+import json
+from src import logger
+import requests
+
+# logger.configure_logger()
 
 
 def test_master_agent():
@@ -46,4 +51,32 @@ def test_search_function():
         print(results)
 
 
-test_search_function()
+def all():
+    with open("scripts/output.json", "r", encoding="utf-8") as file:
+        data = json.load(file)
+
+    master_agent = MasterAgentSystem()
+    test_cases = []
+    for req in data:
+        test_cases.append(
+            ChatRequest(
+                chat_id=req["req"]["chat_id"],
+                messages=[
+                    ChatMessage(
+                        type="text", content=req["req"]["messages"][0]["content"]
+                    )
+                ],
+            )
+        )
+
+    test_cases = test_cases[:3]
+    for request in test_cases:
+        url = "http://torob:qwertyuiop@127.0.0.1:8000/chat"
+        data = {
+            "chat_id": request.chat_id,
+            "messages": [{"type": "text", "content": request.messages[0].content}],
+        }
+        response = requests.post(url, json=data)
+
+
+all()

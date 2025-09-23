@@ -15,4 +15,4 @@ logfire.instrument_fastapi(app)
 
 app.include_router(router)
 
-# Run with: uvicorn src.main:app --reload
+# Run with: uvicorn src.main:app --port 8000
