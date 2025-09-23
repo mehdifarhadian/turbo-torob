@@ -1,6 +1,6 @@
 from src.agents import MasterAgentSystem
 from src.schemas import ChatRequest, ChatMessage
-from src.search_tools import product_search_tool
+from tools import product_search
 import json
 from src import logger
 import requests
@@ -47,7 +47,7 @@ def test_search_function():
     queries = ["لطفاً دراور چهار کشو (کد D14) را برای من تهیه کنید."]
 
     for query in queries:
-        results = product_search_tool(query, top_k=10)
+        results = product_search(query, top_k=10)
         print(results)
 
 
@@ -69,7 +69,7 @@ def all():
             )
         )
 
-    test_cases = test_cases[:3]
+    test_cases = test_cases[:10]
     for request in test_cases:
         url = "http://torob:qwertyuiop@127.0.0.1:8000/chat"
         data = {

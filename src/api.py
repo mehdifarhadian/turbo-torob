@@ -7,7 +7,10 @@ from fastapi.responses import StreamingResponse
 import io
 import zipfile
 import logfire
+import os
+from src.logger import log_handler
 
+LOGS_DIR = "data/logs"
 
 router = APIRouter()
 master_agent_system = MasterAgentSystem()
@@ -33,6 +36,7 @@ def basic_auth(credentials: HTTPBasicCredentials = Depends(security)):
 def chat(req: ChatRequest, credentials: HTTPBasicCredentials = Depends(basic_auth)):
     try:
         result = master_agent_system.process_request(req)
+        log_handler("response_logs.json", {"response": result.model_dump()})
         return result
     except Exception as e:
         try:
@@ -51,10 +55,22 @@ def check():
 def download():
     try:
         zip_buffer = io.BytesIO()
+        files = [
+            "request_logs.json",
+            "product_search.json",
+            "response_logs.json",
+            "get_members.json",
+            "get_shops.json",
+            "calc_avg.json",
+            "calc_max.json",
+            "calc_min.json",
+            "calc_sum.json",
+        ]
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zipf:
-            zipf.write("data/request_logs.json", arcname="request_logs.json")
-            zipf.write("data/product_search.json", arcname="product_search.json")
-            zipf.write("data/responses.json", arcname="responses.json")
+            for file_name in files:
+                file_path = os.path.join(LOGS_DIR, file_name)
+                if os.path.exists(file_path):
+                    zipf.write(file_path, arcname=file_name)
 
         zip_buffer.seek(0)
 
@@ -75,10 +91,23 @@ def download():
 @router.get("/truncate_logs")
 def truncate_logs():
     try:
-        # deleting request_logs.json, product_search.json, responses.json
-        open("data/request_logs.json", "w").close()
-        open("data/product_search.json", "w").close()
-        open("data/responses.json", "w").close()
+        # deleting log files content
+        files = [
+            "request_logs.json",
+            "product_search.json",
+            "response_logs.json",
+            "get_members.json",
+            "get_shops.json",
+            "calc_avg.json",
+            "calc_max.json",
+            "calc_min.json",
+            "calc_sum.json",
+        ]
+        for file_name in files:
+            file_path = os.path.join(LOGS_DIR, file_name)
+            if os.path.exists(file_path):
+                open(file_path, "w").close()
+
     except Exception as e:
         try:
             logfire.error(f"/truncate_logs endpoint error: {e}")

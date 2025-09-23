@@ -13,7 +13,17 @@ from src.schemas import (
     ChatResponse,
     RoutingDecision,
 )
-from src.search_tools import product_search_tool
+from src.tools import (
+    product_search,
+    get_members,
+    get_shops,
+    calc_avg,
+    calc_max,
+    calc_min,
+    calc_sum,
+)
+from src.logger import log_handler
+
 
 load_dotenv()
 
@@ -55,7 +65,7 @@ class SpecificBaseRandomKeyAgent:
             tools=[
                 Tool(
                     name="product_search",
-                    function=product_search_tool,
+                    function=product_search,
                     description="Search for a product by name or attributes and return its base random key(s).",
                 )
             ],
@@ -82,7 +92,7 @@ class PropertySearchAgent:
             tools=[
                 Tool(
                     name="product_search",
-                    function=product_search_tool,
+                    function=product_search,
                     description="Search for a product by name or attributes and return its base random key(s).",
                 )
             ],
@@ -93,6 +103,63 @@ class PropertySearchAgent:
             result = self.agent.run_sync(
                 request.messages[-1].content,
                 usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+            )
+            return result.output
+        except UsageLimitExceeded as e:
+            raise Exception("Usage limit exceeded")
+
+
+class MemberShopSearchAgent:
+    def __init__(self, provider: OpenAIProvider):
+        self.scenario = ScenarioType.PROPERTY_SEARCH
+        self.agent = Agent(
+            model=OpenAIChatModel("gpt-4o-mini", provider=provider),
+            system_prompt=prompts.Member_Shop_Agent_Prompt,
+            output_type=ChatResponse,
+            tools=[
+                Tool(
+                    name="product_search",
+                    function=product_search,
+                    description="Search for a product by name or attributes and return its base random key(s).",
+                ),
+                Tool(
+                    name="get_members",
+                    function=get_members,
+                    description="Retrieve member details using their random keys.",
+                ),
+                Tool(
+                    name="get_shops",
+                    function=get_shops,
+                    description="Retrieve shop details using their IDs.",
+                ),
+                Tool(
+                    name="calc_sum",
+                    function=calc_sum,
+                    description="Calculate the sum of a list of numbers.",
+                ),
+                Tool(
+                    name="calc_avg",
+                    function=calc_avg,
+                    description="Calculate the average of a list of numbers.",
+                ),
+                Tool(
+                    name="calc_min",
+                    function=calc_min,
+                    description="Calculate the minimum value from a list of numbers.",
+                ),
+                Tool(
+                    name="calc_max",
+                    function=calc_max,
+                    description="Calculate the maximum value from a list of numbers.",
+                ),
+            ],
+        )
+
+    def process(self, request: ChatRequest) -> ChatResponse:
+        try:
+            result = self.agent.run_sync(
+                request.messages[-1].content,
+                usage_limits=UsageLimits(request_limit=6, tool_calls_limit=6),
             )
             return result.output
         except UsageLimitExceeded as e:
@@ -111,23 +178,11 @@ class MasterAgentSystem:
             ScenarioType.CONNECTION_CHECK: ConnectionCheckAgent(provider),
             ScenarioType.SPECIFIC_BASE_RANDOM_KEY: SpecificBaseRandomKeyAgent(provider),
             ScenarioType.PROPERTY_SEARCH: PropertySearchAgent(provider),
+            ScenarioType.MEMBER_SHOP_SEARCH: MemberShopSearchAgent(provider),
         }
 
-    def process_request(self, request: ChatRequest) -> ChatResponse:
-        # Log request
-        try:
-            with open("data/request_logs.json", "a", encoding="utf-8") as log_file:
-                json.dump(
-                    request.dict(),
-                    log_file,
-                    ensure_ascii=False,
-                )
-                log_file.write("\n")
-        except Exception as e:
-            try:
-                logfire.error(f"Error logging request: {e}")
-            except Exception:
-                print(f"Error logging request: {e}")
+    def process_request(self, request: ChatRequest):
+        log_handler("request_logs.json", {"request": request.model_dump()})
 
         try:
             routing_result = self.master_agent.run_sync(
@@ -135,20 +190,9 @@ class MasterAgentSystem:
                 usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
             )
             routing_decision = routing_result.output
-            # Log scenario
-            try:
-                with open("data/request_logs.json", "a", encoding="utf-8") as log_file:
-                    json.dump(
-                        {"scenario": routing_decision.scenario},
-                        log_file,
-                        ensure_ascii=False,
-                    )
-                    log_file.write("\n")
-            except Exception as e:
-                try:
-                    logfire.error(f"Error logging scenario: {e}")
-                except Exception:
-                    print(f"Error logging scenario: {e}")
+            log_handler(
+                "request_logs.json", {"routing_decision": routing_decision.model_dump()}
+            )
 
             if routing_decision.scenario not in self.specialized_agents:
                 return ChatResponse(
@@ -159,17 +203,6 @@ class MasterAgentSystem:
 
             specialized_agent = self.specialized_agents[routing_decision.scenario]
             response_content = specialized_agent.process(request)
-
-            # Log response
-            try:
-                with open("data/responses.json", "a", encoding="utf-8") as log_file:
-                    json.dump(response_content.dict(), log_file, ensure_ascii=False)
-                    log_file.write("\n")
-            except Exception as e:
-                try:
-                    logfire.error(f"Error logging response: {e}")
-                except Exception:
-                    print(f"Error logging response: {e}")
 
             return response_content
         except UsageLimitExceeded as e:
