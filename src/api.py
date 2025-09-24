@@ -35,6 +35,7 @@ def basic_auth(credentials: HTTPBasicCredentials = Depends(security)):
 @router.post("/chat", response_model=ChatResponse)
 def chat(req: ChatRequest, credentials: HTTPBasicCredentials = Depends(basic_auth)):
     try:
+        log_handler("request_logs.json", {"request": req.model_dump()})
         result = master_agent_system.process_request(req)
         log_handler("response_logs.json", {"response": result.model_dump()})
         return result
@@ -59,12 +60,12 @@ def download():
             "request_logs.json",
             "product_search.json",
             "response_logs.json",
-            "get_members.json",
-            "get_shops.json",
             "calc_avg.json",
             "calc_max.json",
             "calc_min.json",
             "calc_sum.json",
+            "filter_by_warranty.json",
+            "filter_by_city.json",
         ]
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zipf:
             for file_name in files:
@@ -96,12 +97,12 @@ def truncate_logs():
             "request_logs.json",
             "product_search.json",
             "response_logs.json",
-            "get_members.json",
-            "get_shops.json",
             "calc_avg.json",
             "calc_max.json",
             "calc_min.json",
             "calc_sum.json",
+            "filter_by_warranty.json",
+            "filter_by_city.json",
         ]
         for file_name in files:
             file_path = os.path.join(LOGS_DIR, file_name)

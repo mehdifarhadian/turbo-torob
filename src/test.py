@@ -1,11 +1,10 @@
-from src.agents import MasterAgentSystem
+# from src.agents import MasterAgentSystem
 from src.schemas import ChatRequest, ChatMessage
-from tools import product_search
 import json
 from src import logger
 import requests
 
-# logger.configure_logger()
+logger.configure_logger()
 
 
 def test_master_agent():
@@ -44,7 +43,7 @@ def test_master_agent():
 
 def test_search_function():
 
-    queries = ["لطفاً دراور چهار کشو (کد D14) را برای من تهیه کنید."]
+    queries = ["خرید ماگ-لیوان هندوانه فانتزی و کارتونی کد 1375"]
 
     for query in queries:
         results = product_search(query, top_k=10)
@@ -52,30 +51,20 @@ def test_search_function():
 
 
 def all():
-    with open("scripts/output.json", "r", encoding="utf-8") as file:
+    with open("scripts/test_data.json", "r", encoding="utf-8") as file:
         data = json.load(file)
 
-    master_agent = MasterAgentSystem()
     test_cases = []
     for req in data:
-        test_cases.append(
-            ChatRequest(
-                chat_id=req["req"]["chat_id"],
-                messages=[
-                    ChatMessage(
-                        type="text", content=req["req"]["messages"][0]["content"]
-                    )
-                ],
-            )
-        )
+        tmp = ChatRequest(chat_id=req["request"]["chat_id"], messages=[])
+        for m in req["request"]["messages"]:
+            tmp.messages.append(ChatMessage(type=m["type"], content=m["content"]))
+        test_cases.append(tmp)
 
-    test_cases = test_cases[:10]
+    # test_cases = test_cases[1]
     for request in test_cases:
         url = "http://torob:qwertyuiop@127.0.0.1:8000/chat"
-        data = {
-            "chat_id": request.chat_id,
-            "messages": [{"type": "text", "content": request.messages[0].content}],
-        }
+        data = request.model_dump()
         response = requests.post(url, json=data)
 
 
