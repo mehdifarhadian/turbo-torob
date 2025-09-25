@@ -209,7 +209,7 @@ def product_search(product_name: str, top_k: int = 5) -> list[dict]:
 
     try:
         response = client.embeddings.create(model=MODEL_NAME, input=product_name)
-        q_emb = response.data[0].embedding  # List[float]
+        q_emb = response.data[0].embedding
     except Exception as e:
         try:
             logfire.error(f"Embedding API error: {e}")
@@ -280,6 +280,45 @@ def calc_avg(numbers: list[float]) -> float:
     return sum(numbers) / len(numbers)
 
 
+def price_avg(
+    product_random_key: str,
+    city: str = "",
+    has_warranty: bool = False,
+    score: float = 0.0,
+) -> float:
+    if product_random_key not in products:
+        return 0.0
+
+    product = products[product_random_key]
+    prices = []
+    for member_key in product["members"]:
+        member = members[member_key]
+        flag = True
+        if city != "":
+            shop = shops[member["shop_id"]]
+            city_name = cities[shop["city_id"]]["name"]
+            if city_name != city:
+                flag = False
+        if has_warranty:
+            shop = shops[member["shop_id"]]
+            if not shop["has_warranty"]:
+                flag = False
+        if score > 0.0:
+            shop = shops[member["shop_id"]]
+            if shop["score"] < score:
+                flag = False
+        if flag and "price" in member and member["price"] is not None:
+            prices.append(member["price"])
+
+    if not prices:
+        return 0.0
+    log_handler(
+        "price_avg.json",
+        {"product_random_key": product_random_key, "result": sum(prices) / len(prices)},
+    )
+    return sum(prices) / len(prices)
+
+
 def calc_max(numbers: list[float]) -> float:
     if not numbers:
         return 0.0
@@ -287,11 +326,126 @@ def calc_max(numbers: list[float]) -> float:
     return max(numbers)
 
 
+def price_max(
+    product_random_key: str,
+    city: str = "",
+    has_warranty: bool = False,
+    score: float = 0.0,
+) -> float:
+    if product_random_key not in products:
+        return 0.0
+
+    product = products[product_random_key]
+    prices = []
+    for member_key in product["members"]:
+        member = members[member_key]
+        flag = True
+        if city != "":
+            shop = shops[member["shop_id"]]
+            city_name = cities[shop["city_id"]]["name"]
+            if city_name != city:
+                flag = False
+        if has_warranty:
+            shop = shops[member["shop_id"]]
+            if not shop["has_warranty"]:
+                flag = False
+        if score > 0.0:
+            shop = shops[member["shop_id"]]
+            if shop["score"] < score:
+                flag = False
+        if flag and "price" in member and member["price"] is not None:
+            prices.append(member["price"])
+
+    if not prices:
+        return 0.0
+    log_handler(
+        "price_max.json",
+        {"product_random_key": product_random_key, "result": max(prices)},
+    )
+    return max(prices)
+
+
 def calc_min(numbers: list[float]) -> float:
     if not numbers:
         return 0.0
     log_handler("calc_min.json", {"numbers": numbers, "result": min(numbers)})
     return min(numbers)
+
+
+def price_min(
+    product_random_key: str,
+    city: str = "",
+    has_warranty: bool = False,
+    score: float = 0.0,
+) -> float:
+    if product_random_key not in products:
+        return 0.0
+
+    product = products[product_random_key]
+    prices = []
+    for member_key in product["members"]:
+        member = members[member_key]
+        flag = True
+        if city != "":
+            shop = shops[member["shop_id"]]
+            city_name = cities[shop["city_id"]]["name"]
+            if city_name != city:
+                flag = False
+        if has_warranty:
+            shop = shops[member["shop_id"]]
+            if not shop["has_warranty"]:
+                flag = False
+        if score > 0.0:
+            shop = shops[member["shop_id"]]
+            if shop["score"] < score:
+                flag = False
+        if flag and "price" in member and member["price"] is not None:
+            prices.append(member["price"])
+
+    if not prices:
+        return 0.0
+    log_handler(
+        "price_min.json",
+        {"product_random_key": product_random_key, "result": min(prices)},
+    )
+    return min(prices)
+
+
+def count_members(
+    product_random_key: str,
+    city: str = "",
+    has_warranty: bool = False,
+    score: float = 0.0,
+) -> int:
+    if product_random_key not in products:
+        return 0
+
+    product = products[product_random_key]
+    count = 0
+    for member_key in product["members"]:
+        member = members[member_key]
+        flag = True
+        if city != "":
+            shop = shops[member["shop_id"]]
+            city_name = cities[shop["city_id"]]["name"]
+            if city_name != city:
+                flag = False
+        if has_warranty:
+            shop = shops[member["shop_id"]]
+            if not shop["has_warranty"]:
+                flag = False
+        if score > 0.0:
+            shop = shops[member["shop_id"]]
+            if shop["score"] < score:
+                flag = False
+        if flag:
+            count += 1
+
+    log_handler(
+        "count_members.json",
+        {"product_random_key": product_random_key, "result": count},
+    )
+    return count
 
 
 def calc_sum(numbers: list[float]) -> float:

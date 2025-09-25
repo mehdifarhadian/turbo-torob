@@ -22,6 +22,10 @@ from src.tools import (
     calc_avg,
     filter_by_city,
     filter_by_warranty,
+    price_avg,
+    price_min,
+    price_max,
+    count_members,
 )
 from src.logger import log_handler
 
@@ -114,7 +118,7 @@ class MemberShopSearchAgent:
     def __init__(self, provider: OpenAIProvider):
         self.scenario = ScenarioType.MEMBER_SHOP_SEARCH
         self.agent = Agent(
-            model=OpenAIChatModel("gpt-4.1-mini", provider=provider),
+            model=OpenAIChatModel("gpt-4.1", provider=provider),
             system_prompt=prompts.Member_Shop_Agent_Prompt,
             output_type=ChatResponse,
             tools=[
@@ -124,34 +128,29 @@ class MemberShopSearchAgent:
                     description="Search for a product by name or attributes and return its base random key(s).",
                 ),
                 Tool(
-                    name="calc_sum",
-                    function=calc_sum,
-                    description="Calculate the sum of a list of numbers.",
-                ),
-                Tool(
                     name="calc_avg",
                     function=calc_avg,
                     description="Calculate the average of a list of numbers.",
                 ),
                 Tool(
-                    name="calc_min",
-                    function=calc_min,
-                    description="Calculate the minimum value from a list of numbers.",
+                    name="price_avg",
+                    function=price_avg,
+                    description="Calculate the average member's price by a product key and can filter members by city, warranty and score.",
                 ),
                 Tool(
-                    name="calc_max",
-                    function=calc_max,
-                    description="Calculate the maximum value from a list of numbers.",
+                    name="price_min",
+                    function=price_min,
+                    description="Calculate the minimum member's price by a product key and can filter members by city, warranty and score.",
                 ),
                 Tool(
-                    name="filter_by_city",
-                    function=filter_by_city,
-                    description="Filter members by city name.",
+                    name="price_max",
+                    function=price_max,
+                    description="Calculate the maximum member's price by a product key and can filter members by city, warranty and score.",
                 ),
                 Tool(
-                    name="filter_by_warranty",
-                    function=filter_by_warranty,
-                    description="Filter members by warranty status.",
+                    name="count_members",
+                    function=count_members,
+                    description="Count the number of members by a product key and can filter members by city, warranty and score.",
                 ),
             ],
         )
@@ -160,7 +159,7 @@ class MemberShopSearchAgent:
         try:
             result = self.agent.run_sync(
                 request.messages[-1].content,
-                usage_limits=UsageLimits(request_limit=6, tool_calls_limit=10),
+                usage_limits=UsageLimits(request_limit=6, tool_calls_limit=5),
             )
             return result.output
         except UsageLimitExceeded as e:
@@ -188,7 +187,7 @@ class CompareProductAgent:
     def __init__(self, provider: OpenAIProvider):
         self.scenario = ScenarioType.COMPARE_PRODUCT
         self.agent = Agent(
-            model=OpenAIChatModel("gpt-4.1-mini", provider=provider),
+            model=OpenAIChatModel("gpt-4.1", provider=provider),
             system_prompt=prompts.Compare_Product_Agent_Prompt,
             output_type=ChatResponse,
             tools=[
@@ -201,16 +200,6 @@ class CompareProductAgent:
                     name="calc_avg",
                     function=calc_avg,
                     description="Calculate the average of a list of numbers.",
-                ),
-                Tool(
-                    name="calc_min",
-                    function=calc_min,
-                    description="Calculate the minimum value from a list of numbers.",
-                ),
-                Tool(
-                    name="calc_max",
-                    function=calc_max,
-                    description="Calculate the maximum value from a list of numbers.",
                 ),
             ],
         )
@@ -279,7 +268,7 @@ class ImageMappingAgent:
 class MasterAgentSystem:
     def __init__(self):
         self.master_agent = Agent(
-            model=OpenAIChatModel("gpt-4.1-mini", provider=provider),
+            model=OpenAIChatModel("gpt-4.1", provider=provider),
             system_prompt=prompts.Master_Agent_System_prompt,
             output_type=RoutingDecision,
         )
