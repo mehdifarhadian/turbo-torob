@@ -6,9 +6,9 @@ import pickle
 from dotenv import load_dotenv
 from openai import OpenAI
 import logfire
-import psycopg2_pool
 from src.logger import log_handler
 from copy import copy
+from src.db_connector import get_db_connection, return_db_connection
 
 load_dotenv()
 
@@ -19,24 +19,8 @@ LOGS_DIR = "data/logs"
 
 TOROB_API_KEY = os.getenv("TOROB_API_KEY")
 TOROB_API_URL = os.getenv("TOROB_API_URL")
-client = OpenAI(
-    api_key=TOROB_API_KEY,
-    base_url=TOROB_API_URL,
-)
+client = OpenAI(api_key=TOROB_API_KEY, base_url=TOROB_API_URL)
 
-DATABASE_URL = os.getenv("DATABASE_URL")
-
-# Connect to Postgres with error handling
-try:
-    db_pool = psycopg2_pool.ConnectionPool(
-        minconn=1, maxconn=10, dsn=DATABASE_URL  # Adjust based on your needs
-    )
-except Exception as e:
-    try:
-        logfire.error(f"Database pool creation error: {e}")
-    except Exception:
-        print(f"Database pool creation error: {e}")
-    raise
 
 # Prepare parquet data
 
@@ -171,40 +155,12 @@ cities = get_cities_dict(
     os.path.join(PARQUET_DIR, "cities_dict.pkl"),
 )
 
-
-# DB connection management
-
-
-def get_db_connection():
-    """Get a connection from the pool"""
-    try:
-        return db_pool.getconn()
-    except Exception as e:
-        try:
-            logfire.error(f"Error getting database connection: {e}")
-        except Exception:
-            print(f"Error getting database connection: {e}")
-        raise
-
-
-def return_db_connection(conn):
-    """Return a connection to the pool"""
-    try:
-        db_pool.putconn(conn)
-    except Exception as e:
-        try:
-            logfire.error(f"Error returning database connection: {e}")
-        except Exception:
-            print(f"Error returning database connection: {e}")
-
-
 # ---------------------------
 # Retrive functions
 # ---------------------------
 
 
 def product_search(product_name: str, top_k: int = 5) -> list[dict]:
-    # Log query
     log_handler("product_search.json", {"product_name": product_name, "top_k": top_k})
 
     try:
@@ -220,13 +176,10 @@ def product_search(product_name: str, top_k: int = 5) -> list[dict]:
     # Convert embedding to string for SQL
     q_emb_str = "[" + ",".join([str(x) for x in q_emb]) + "]"
 
-    # Get a dedicated connection for this query
     conn = None
     try:
         conn = get_db_connection()
         cur = conn.cursor()
-
-        # Query PostgreSQL using pgvector's ivfflat
         cur.execute(
             """
             SELECT id
@@ -250,7 +203,6 @@ def product_search(product_name: str, top_k: int = 5) -> list[dict]:
         if conn:
             return_db_connection(conn)
 
-    # Retrieve full product info from parquet
     results = []
     for pid in product_ids:
         if pid in products:
@@ -260,15 +212,139 @@ def product_search(product_name: str, top_k: int = 5) -> list[dict]:
             for m in prod["members"]:
                 tmp = copy(members[m])
                 tmp.pop("base_random_key")
+                tmp["member_random_key"] = m
                 tmp["city"] = cities[shops[tmp["shop_id"]]["city_id"]]["name"]
                 tmp["score"] = shops[tmp["shop_id"]]["score"]
                 tmp["has_warranty"] = shops[tmp["shop_id"]]["has_warranty"]
+                tmp.pop("shop_id")
                 p_mem.append(tmp)
             prod["members"] = p_mem
             results.append(prod)
 
     log_handler("product_search.json", {"results": results})
     return results
+
+
+def incomplete_product_search(
+    product_name: str, brand: str = "", category: str = "", top_k: int = 20
+) -> list[dict]:
+    log_handler(
+        "incomplete_product_search.json",
+        {
+            "product_name": product_name,
+            "brand": brand,
+            "category": category,
+            "top_k": top_k,
+        },
+    )
+
+    try:
+        response = client.embeddings.create(
+            model=MODEL_NAME, input=product_name + ", " + brand + ", " + category
+        )
+        q_emb = response.data[0].embedding
+    except Exception as e:
+        try:
+            logfire.error(f"Embedding API error: {e}")
+        except Exception:
+            print(f"Embedding API error: {e}")
+        return []
+
+    # Convert embedding to string for SQL
+    q_emb_str = "[" + ",".join([str(x) for x in q_emb]) + "]"
+
+    conn = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        cur.execute(
+            """
+            SELECT id
+            FROM products_embeddings
+            ORDER BY embedding <=> %s
+            LIMIT %s
+            """,
+            (q_emb_str, top_k),
+        )
+        product_ids = [row[0] for row in cur.fetchall()]
+
+        cur.close()
+
+    except Exception as e:
+        try:
+            logfire.error(f"Database query error: {e}")
+        except Exception:
+            print(f"Database query error: {e}")
+        return []
+    finally:
+        if conn:
+            return_db_connection(conn)
+
+    results = []
+    for pid in product_ids:
+        if pid in products:
+            prod = copy(products[pid])
+            prod["random_key"] = pid
+            p_mem = []
+            for m in prod["members"]:
+                tmp = copy(members[m])
+                tmp.pop("base_random_key")
+                tmp["member_random_key"] = m
+                tmp["city"] = cities[shops[tmp["shop_id"]]["city_id"]]["name"]
+                tmp["score"] = shops[tmp["shop_id"]]["score"]
+                tmp["has_warranty"] = shops[tmp["shop_id"]]["has_warranty"]
+                tmp.pop("shop_id")
+                p_mem.append(tmp)
+            prod["members"] = p_mem
+            results.append(prod)
+
+    log_handler("product_search.json", {"results": results})
+    return results
+
+
+def get_member_by_filters(
+    product_random_key: str,
+    city: str = "",
+    has_warranty: bool = False,
+    score: float = 0.0,
+    min_price: float = 0.0,
+    max_price: float = 1000000000000.0,
+) -> str:
+    if product_random_key not in products:
+        return ""
+
+    product = products[product_random_key]
+    filtered_members = []
+    for member_key in product["members"]:
+        member = members[member_key]
+        member["member_random_key"] = member_key
+        shop = shops[member["shop_id"]]
+        city_name = cities[shop["city_id"]]["name"]
+
+        if city and city_name != city:
+            continue
+        if has_warranty and not shop["has_warranty"]:
+            continue
+        if score > 0.0 and shop["score"] < score:
+            continue
+        if member["price"] < min_price or member["price"] > max_price:
+            continue
+
+        filtered_members.append(member)
+    filtered_members.sort(
+        key=lambda member: (
+            member["price"],
+            -shops[member["shop_id"]]["score"],
+        )
+    )
+    log_handler(
+        "filter_members.json",
+        {"product_random_key": product_random_key, "result": filtered_members},
+    )
+    if not filtered_members:
+        return ""
+    return filtered_members[0]["member_random_key"]
 
 
 def calc_avg(numbers: list[float]) -> float:
@@ -319,13 +395,6 @@ def price_avg(
     return sum(prices) / len(prices)
 
 
-def calc_max(numbers: list[float]) -> float:
-    if not numbers:
-        return 0.0
-    log_handler("calc_max.json", {"numbers": numbers, "result": max(numbers)})
-    return max(numbers)
-
-
 def price_max(
     product_random_key: str,
     city: str = "",
@@ -363,13 +432,6 @@ def price_max(
         {"product_random_key": product_random_key, "result": max(prices)},
     )
     return max(prices)
-
-
-def calc_min(numbers: list[float]) -> float:
-    if not numbers:
-        return 0.0
-    log_handler("calc_min.json", {"numbers": numbers, "result": min(numbers)})
-    return min(numbers)
 
 
 def price_min(
@@ -446,31 +508,3 @@ def count_members(
         {"product_random_key": product_random_key, "result": count},
     )
     return count
-
-
-def calc_sum(numbers: list[float]) -> float:
-    if not numbers:
-        return 0.0
-    log_handler("calc_sum.json", {"numbers": numbers, "result": sum(numbers)})
-    return sum(numbers)
-
-
-def filter_by_city(city_name: str, members: list[dict]) -> list[dict]:
-    result = []
-    for member in members:
-        if "city" in member and member["city"] == city_name:
-            result.append(member)
-    log_handler("filter_by_city.json", {"city_name": city_name, "result": result})
-    return result
-
-
-def filter_by_warranty(has_warranty: bool, members: list[dict]) -> list[dict]:
-    result = []
-    for member in members:
-        if "has_warranty" in member and member["has_warranty"] == has_warranty:
-            result.append(member)
-
-    log_handler(
-        "filter_by_warranty.json", {"has_warranty": has_warranty, "result": result}
-    )
-    return result

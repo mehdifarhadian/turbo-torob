@@ -4,7 +4,7 @@ import json
 from src import logger
 import requests
 
-# from src import tools
+from src import tools
 
 logger.configure_logger()
 
@@ -70,4 +70,7 @@ def all():
         response = requests.post(url, json=data)
 
 
-all()
+# all()
+
+
+logger.log_handler("tmp.json", tools.products["aaaavw"])

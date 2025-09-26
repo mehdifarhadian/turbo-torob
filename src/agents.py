@@ -16,18 +16,16 @@ from src.schemas import (
 )
 from src.tools import (
     product_search,
-    calc_max,
-    calc_min,
-    calc_sum,
     calc_avg,
-    filter_by_city,
-    filter_by_warranty,
     price_avg,
     price_min,
     price_max,
     count_members,
+    get_member_by_filters,
+    incomplete_product_search,
 )
 from src.logger import log_handler
+from src.db_connector import get_db_connection, return_db_connection
 
 
 load_dotenv()
@@ -41,7 +39,7 @@ logfire.instrument_pydantic_ai()
 
 
 class ConnectionCheckAgent:
-    def __init__(self, provider: OpenAIProvider):
+    def __init__(self):
         self.scenario = ScenarioType.CONNECTION_CHECK
         self.agent = Agent(
             model=OpenAIChatModel("gpt-4.1-mini", provider=provider),
@@ -61,7 +59,7 @@ class ConnectionCheckAgent:
 
 
 class SpecificBaseRandomKeyAgent:
-    def __init__(self, provider: OpenAIProvider):
+    def __init__(self):
         self.scenario = ScenarioType.SPECIFIC_BASE_RANDOM_KEY
         self.agent = Agent(
             model=OpenAIChatModel("gpt-4.1-mini", provider=provider),
@@ -88,7 +86,7 @@ class SpecificBaseRandomKeyAgent:
 
 
 class PropertySearchAgent:
-    def __init__(self, provider: OpenAIProvider):
+    def __init__(self):
         self.scenario = ScenarioType.PROPERTY_SEARCH
         self.agent = Agent(
             model=OpenAIChatModel("gpt-4.1-mini", provider=provider),
@@ -115,7 +113,7 @@ class PropertySearchAgent:
 
 
 class MemberShopSearchAgent:
-    def __init__(self, provider: OpenAIProvider):
+    def __init__(self):
         self.scenario = ScenarioType.MEMBER_SHOP_SEARCH
         self.agent = Agent(
             model=OpenAIChatModel("gpt-4.1", provider=provider),
@@ -167,24 +165,112 @@ class MemberShopSearchAgent:
 
 
 class MemberFindAgent:
-    def __init__(self, provider: OpenAIProvider):
+    def __init__(self):
         self.scenario = ScenarioType.MEMBER_FIND
         self.agent = Agent(
-            model=OpenAIChatModel("gpt-4.1-mini", provider=provider),
+            model=OpenAIChatModel("gpt-4o", provider=provider),
             system_prompt=prompts.Member_Find_Agent_Prompt,
             output_type=ChatResponse,
-            tools=[],
+            tools=[
+                Tool(
+                    name="get_member_by_filters",
+                    function=get_member_by_filters,
+                    description="Get a member by various filters.",
+                ),
+                Tool(
+                    name="incomplete_product_search",
+                    function=incomplete_product_search,
+                    description="Search for a product with incomplete information and attributes.",
+                ),
+            ],
         )
 
-    def process(self, request: ChatRequest) -> ChatResponse:
+    def get_data(self, chat_id: str) -> list:
+        conn = None
+        res = []
         try:
-            return ChatResponse(message="", base_random_keys=[], member_random_keys=[])
+            conn = get_db_connection()
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT data
+                FROM chats
+                WHERE id = %s
+                """,
+                (chat_id,),
+            )
+            result = cur.fetchone()
+            cur.close()
+            if result:
+                res = result[0]
+            else:
+                res = []
+        except Exception as e:
+            try:
+                logfire.error(f"Database query error: {e}")
+            except Exception:
+                print(f"Database query error: {e}")
+            res = []
+        finally:
+            if conn:
+                return_db_connection(conn)
+        return res
+
+    def save_data(self, chat_id: str, data: list, is_in_db: bool) -> None:
+        conn = None
+        try:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            if is_in_db:
+                cur.execute(
+                    """
+                    UPDATE chats
+                    SET data = %s
+                    WHERE id = %s
+                    """,
+                    (data, chat_id),
+                )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO chats (id, data)
+                    VALUES (%s, %s)
+                    """,
+                    (chat_id, data),
+                )
+            conn.commit()
+        except Exception as e:
+            try:
+                logfire.error(f"Database update error: {e}")
+            except Exception:
+                print(f"Database update error: {e}")
+        finally:
+            if conn:
+                return_db_connection(conn)
+
+    def process(self, request: ChatRequest, is_in_db: bool = False) -> ChatResponse:
+        try:
+            text_messages = []
+            if is_in_db:
+                text_messages = self.get_data(request.chat_id)
+
+            text_messages.append("User: " + request.messages[-1].content)
+            result = self.agent.run_sync(
+                "تعداد سوالات باقی مانده : "
+                + str(5 - len(text_messages) // 2)
+                + "\n"
+                + "\n".join(text_messages),
+                usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+            )
+            text_messages.append("AI: " + result.output.message)
+            self.save_data(request.chat_id, text_messages, is_in_db)
+            return result.output
         except UsageLimitExceeded as e:
             raise Exception("Usage limit exceeded")
 
 
 class CompareProductAgent:
-    def __init__(self, provider: OpenAIProvider):
+    def __init__(self):
         self.scenario = ScenarioType.COMPARE_PRODUCT
         self.agent = Agent(
             model=OpenAIChatModel("gpt-4.1", provider=provider),
@@ -216,7 +302,7 @@ class CompareProductAgent:
 
 
 class ImageDetectionAgent:
-    def __init__(self, provider: OpenAIProvider):
+    def __init__(self):
         self.scenario = ScenarioType.IMAGE_DETECTION
         self.agent = Agent(
             model=OpenAIChatModel("gpt-4.1", provider=provider),
@@ -249,7 +335,7 @@ class ImageDetectionAgent:
 
 
 class ImageMappingAgent:
-    def __init__(self, provider: OpenAIProvider):
+    def __init__(self):
         self.scenario = ScenarioType.IMAGE_MAPPING
         self.agent = Agent(
             model=OpenAIChatModel("gpt-4.1-mini", provider=provider),
@@ -274,14 +360,14 @@ class MasterAgentSystem:
         )
 
         self.specialized_agents = {
-            ScenarioType.CONNECTION_CHECK: ConnectionCheckAgent(provider),
-            ScenarioType.SPECIFIC_BASE_RANDOM_KEY: SpecificBaseRandomKeyAgent(provider),
-            ScenarioType.PROPERTY_SEARCH: PropertySearchAgent(provider),
-            ScenarioType.MEMBER_SHOP_SEARCH: MemberShopSearchAgent(provider),
-            ScenarioType.MEMBER_FIND: MemberFindAgent(provider),
-            ScenarioType.COMPARE_PRODUCT: CompareProductAgent(provider),
-            ScenarioType.IMAGE_DETECTION: ImageDetectionAgent(provider),
-            ScenarioType.IMAGE_MAPPING: ImageMappingAgent(provider),
+            ScenarioType.CONNECTION_CHECK: ConnectionCheckAgent(),
+            ScenarioType.SPECIFIC_BASE_RANDOM_KEY: SpecificBaseRandomKeyAgent(),
+            ScenarioType.PROPERTY_SEARCH: PropertySearchAgent(),
+            ScenarioType.MEMBER_SHOP_SEARCH: MemberShopSearchAgent(),
+            ScenarioType.MEMBER_FIND: MemberFindAgent(),
+            ScenarioType.COMPARE_PRODUCT: CompareProductAgent(),
+            ScenarioType.IMAGE_DETECTION: ImageDetectionAgent(),
+            ScenarioType.IMAGE_MAPPING: ImageMappingAgent(),
         }
 
     def process_request(self, request: ChatRequest):
