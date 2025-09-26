@@ -9,18 +9,23 @@ import logfire
 from src.logger import log_handler
 from copy import copy
 from src.db_connector import get_db_connection, return_db_connection
+from PIL import Image
+import torch
+from sentence_transformers import SentenceTransformer
 
 load_dotenv()
 
 # === CONFIG ===
 PARQUET_DIR = "data"
-MODEL_NAME = "text-embedding-3-small"
+TEXT_MODEL_NAME = "text-embedding-3-small"
+IMAGE_MODEL_NAME = "clip-ViT-L-14"
 LOGS_DIR = "data/logs"
 
 TOROB_API_KEY = os.getenv("TOROB_API_KEY")
 TOROB_API_URL = os.getenv("TOROB_API_URL")
 client = OpenAI(api_key=TOROB_API_KEY, base_url=TOROB_API_URL)
-
+_device = "cuda" if torch.cuda.is_available() else "cpu"
+_model = SentenceTransformer(IMAGE_MODEL_NAME, device=_device)
 
 # Prepare parquet data
 
@@ -164,7 +169,7 @@ def product_search(product_name: str, top_k: int = 5) -> list[dict]:
     log_handler("product_search.json", {"product_name": product_name, "top_k": top_k})
 
     try:
-        response = client.embeddings.create(model=MODEL_NAME, input=product_name)
+        response = client.embeddings.create(model=TEXT_MODEL_NAME, input=product_name)
         q_emb = response.data[0].embedding
     except Exception as e:
         try:
@@ -240,7 +245,7 @@ def incomplete_product_search(
 
     try:
         response = client.embeddings.create(
-            model=MODEL_NAME, input=product_name + ", " + brand + ", " + category
+            model=TEXT_MODEL_NAME, input=product_name + ", " + brand + ", " + category
         )
         q_emb = response.data[0].embedding
     except Exception as e:
@@ -300,6 +305,65 @@ def incomplete_product_search(
             results.append(prod)
 
     log_handler("product_search.json", {"results": results})
+    return results
+
+
+def image_search(filename: str) -> list[str]:
+    conn = None
+    image_ids = []
+    try:
+        log_handler("image_search.json", {"filename": filename})
+
+        image_path = os.path.join("data", "images", filename)
+        img = Image.open(image_path).convert("RGB")
+        q_emb = _model.encode(img, convert_to_numpy=True)
+        q_emb_str = "[" + ",".join([str(x) for x in q_emb]) + "]"
+
+        # Connect to the database
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT id
+            FROM images_embeddings
+            ORDER BY embedding <-> %s
+            LIMIT 1
+            """,
+            (q_emb_str,),
+        )
+        image_ids = [row[0].split(".")[0] for row in cur.fetchall()]
+        cur.close()
+
+        if os.path.exists(image_path):
+            os.remove(image_path)
+
+    except Exception as e:
+        print(f"Image search error: {e}")
+        return []
+
+    finally:
+        if conn:
+            return_db_connection(conn)
+
+    results = []
+    for pid in image_ids:
+        if pid in products:
+            prod = copy(products[pid])
+            prod["random_key"] = pid
+            p_mem = []
+            for m in prod["members"]:
+                tmp = copy(members[m])
+                tmp.pop("base_random_key")
+                tmp["member_random_key"] = m
+                tmp["city"] = cities[shops[tmp["shop_id"]]["city_id"]]["name"]
+                tmp["score"] = shops[tmp["shop_id"]]["score"]
+                tmp["has_warranty"] = shops[tmp["shop_id"]]["has_warranty"]
+                tmp.pop("shop_id")
+                p_mem.append(tmp)
+            prod["members"] = p_mem
+            results.append(prod)
+
+    log_handler("image_search.json", {"results": results})
     return results
 
 

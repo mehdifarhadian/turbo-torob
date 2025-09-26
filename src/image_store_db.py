@@ -149,8 +149,6 @@ def restore_postgresql_settings():
 optimize_postgresql()
 store_to_db_copy_with_upsert()
 restore_postgresql_settings()
-while True:
-    pass
 
 # 2. Alternative: Simple COPY (if you don't need UPSERT)
 # optimize_postgresql()

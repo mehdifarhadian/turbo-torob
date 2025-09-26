@@ -104,6 +104,7 @@ def download():
             "calc_sum.json",
             "filter_by_warranty.json",
             "filter_by_city.json",
+            "image_search.json",
         ]
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zipf:
             for file_name in files:
@@ -141,6 +142,7 @@ def truncate_logs():
             "calc_sum.json",
             "filter_by_warranty.json",
             "filter_by_city.json",
+            "image_search.json",
         ]
         for file_name in files:
             file_path = os.path.join(LOGS_DIR, file_name)

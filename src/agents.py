@@ -1,6 +1,5 @@
 import os
 import logfire
-import json
 from src import prompts
 from pydantic_ai import Agent, UsageLimits, UsageLimitExceeded
 from dotenv import load_dotenv
@@ -8,6 +7,8 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai import Tool
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.messages import ImageUrl
+import uuid
+import base64
 from src.schemas import (
     ScenarioType,
     ChatRequest,
@@ -23,6 +24,7 @@ from src.tools import (
     count_members,
     get_member_by_filters,
     incomplete_product_search,
+    image_search,
 )
 from src.logger import log_handler
 from src.db_connector import get_db_connection, return_db_connection
@@ -305,10 +307,16 @@ class ImageDetectionAgent:
     def __init__(self):
         self.scenario = ScenarioType.IMAGE_DETECTION
         self.agent = Agent(
-            model=OpenAIChatModel("gpt-4.1", provider=provider),
+            model=OpenAIChatModel("gpt-4.1-mini", provider=provider),
             system_prompt=prompts.Image_Detection_Agent_Prompt,
             output_type=ChatResponse,
-            tools=[],
+            tools=[
+                Tool(
+                    name="image_search",
+                    function=image_search,
+                    description="Search for a product by image and return its base random key.",
+                ),
+            ],
         )
 
     def process(self, request: ChatRequest) -> ChatResponse:
@@ -325,10 +333,18 @@ class ImageDetectionAgent:
             else:
                 text_message = request.messages[0].content
 
+            base64_string = image_message.split(",")[1]
+            image_data = base64.b64decode(base64_string)
+            filename = str(uuid.uuid4()) + ".jpg"
+            with open(os.path.join("data/images", filename), "wb") as f:
+                f.write(image_data)
+
             result = self.agent.run_sync(
-                [text_message, ImageUrl(image_message)],
+                text_message + "\n" + "آدرس فایل عکس: " + "\n" + filename,
                 usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
             )
+            result.output.base_random_keys = []
+            result.output.member_random_keys = []
             return result.output
         except UsageLimitExceeded as e:
             raise Exception("Usage limit exceeded")
@@ -341,12 +357,43 @@ class ImageMappingAgent:
             model=OpenAIChatModel("gpt-4.1-mini", provider=provider),
             system_prompt=prompts.Image_Mapping_Agent_Prompt,
             output_type=ChatResponse,
-            tools=[],
+            tools=[
+                Tool(
+                    name="image_search",
+                    function=image_search,
+                    description="Search for a product by image and return its base random key.",
+                ),
+            ],
         )
 
     def process(self, request: ChatRequest) -> ChatResponse:
         try:
-            return ChatResponse(message="", base_random_keys=[], member_random_keys=[])
+            text_message = ""
+            image_message = ""
+            if len(request.messages) > 1:
+                if request.messages[0].type == "text":
+                    text_message = request.messages[0].content
+                    image_message = request.messages[1].content
+                else:
+                    text_message = request.messages[1].content
+                    image_message = request.messages[0].content
+            else:
+                text_message = request.messages[0].content
+
+            base64_string = image_message.split(",")[1]
+            image_data = base64.b64decode(base64_string)
+            filename = str(uuid.uuid4()) + ".jpg"
+            with open(os.path.join("data/images", filename), "wb") as f:
+                f.write(image_data)
+
+            result = self.agent.run_sync(
+                text_message + "\n" + "آدرس فایل عکس: " + "\n" + filename,
+                usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+            )
+
+            result.output.message = ""
+            result.output.base_random_keys = []
+            return result.output
         except UsageLimitExceeded as e:
             raise Exception("Usage limit exceeded")
 
