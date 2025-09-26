@@ -78,7 +78,7 @@ def store_to_db_copy_with_upsert():
             print("Performing UPSERT...")
             cur.execute(
                 """
-                INSERT INTO image_embeddings (id, embedding)
+                INSERT INTO images_embeddings (id, embedding)
                 SELECT id, embedding FROM temp_embeddings
                 ON CONFLICT (id) DO UPDATE SET embedding = EXCLUDED.embedding;
             """
@@ -149,6 +149,8 @@ def restore_postgresql_settings():
 optimize_postgresql()
 store_to_db_copy_with_upsert()
 restore_postgresql_settings()
+while True:
+    pass
 
 # 2. Alternative: Simple COPY (if you don't need UPSERT)
 # optimize_postgresql()
