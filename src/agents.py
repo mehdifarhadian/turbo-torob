@@ -22,8 +22,6 @@ from src.tools import (
     price_min,
     price_max,
     count_members,
-    get_member_by_filters,
-    incomplete_product_search,
     image_search,
 )
 from src.logger import log_handler
@@ -169,20 +167,35 @@ class MemberShopSearchAgent:
 class MemberFindAgent:
     def __init__(self):
         self.scenario = ScenarioType.MEMBER_FIND
-        self.agent = Agent(
-            model=OpenAIChatModel("gpt-4o", provider=provider),
-            system_prompt=prompts.Member_Find_Agent_Prompt,
-            output_type=ChatResponse,
+        self.first_agent = Agent(
+            model=OpenAIChatModel("gpt-4.1", provider=provider),
+            system_prompt=prompts.Member_Find_First_Agent_Prompt,
+            tools=[],
+        )
+        self.second_agent = Agent(
+            model=OpenAIChatModel("gpt-4.1", provider=provider),
+            system_prompt=prompts.Member_Find_Second_Agent_Prompt,
+            tools=[],
+        )
+        self.third_agent = Agent(
+            model=OpenAIChatModel("gpt-4.1", provider=provider),
+            system_prompt=prompts.Member_Find_Third_Agent_Prompt,
             tools=[
                 Tool(
-                    name="get_member_by_filters",
-                    function=get_member_by_filters,
-                    description="Get a member by various filters.",
+                    name="product_search",
+                    function=product_search,
+                    description="Search for a product by name or attributes and return its base random key(s).",
                 ),
+            ],
+        )
+        self.fourth_agent = Agent(
+            model=OpenAIChatModel("gpt-4.1", provider=provider),
+            system_prompt=prompts.Member_Find_Fourth_Agent_Prompt,
+            tools=[
                 Tool(
-                    name="incomplete_product_search",
-                    function=incomplete_product_search,
-                    description="Search for a product with incomplete information and attributes.",
+                    name="product_search",
+                    function=product_search,
+                    description="Search for a product by name or attributes and return its base random key(s).",
                 ),
             ],
         )
@@ -253,20 +266,60 @@ class MemberFindAgent:
     def process(self, request: ChatRequest, is_in_db: bool = False) -> ChatResponse:
         try:
             text_messages = []
-            if is_in_db:
-                text_messages = self.get_data(request.chat_id)
+            if not is_in_db:
+                result = self.first_agent.run_sync(
+                    request.messages[-1].content,
+                    usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+                )
+                text_messages.append("User: " + request.messages[-1].content)
+                text_messages.append("AI: " + result.output)
+                self.save_data(request.chat_id, text_messages, is_in_db)
+                return ChatResponse(
+                    message=result.output, base_random_keys=[], member_random_keys=[]
+                )
 
-            text_messages.append("User: " + request.messages[-1].content)
-            result = self.agent.run_sync(
-                "تعداد سوالات باقی مانده : "
-                + str(5 - len(text_messages) // 2)
-                + "\n"
-                + "\n".join(text_messages),
-                usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+            text_messages = self.get_data(request.chat_id)
+
+            if len(text_messages) == 2:
+                text_messages.append("User: " + request.messages[-1].content)
+                result = self.second_agent.run_sync(
+                    "\n".join(text_messages),
+                    usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+                )
+                text_messages.append("AI: " + result.output)
+                self.save_data(request.chat_id, text_messages, is_in_db)
+                return ChatResponse(
+                    message=result.output, base_random_keys=[], member_random_keys=[]
+                )
+            if len(text_messages) == 4:
+                text_messages.append("User: " + request.messages[-1].content)
+                result = self.third_agent.run_sync(
+                    "\n".join(text_messages),
+                    usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+                )
+                text_messages.append("AI: " + result.output)
+                self.save_data(request.chat_id, text_messages, is_in_db)
+                return ChatResponse(
+                    message=result.output, base_random_keys=[], member_random_keys=[]
+                )
+            if len(text_messages) == 6:
+                text_messages.append("User: " + request.messages[-1].content)
+                result = self.fourth_agent.run_sync(
+                    "\n".join(text_messages),
+                    usage_limits=UsageLimits(request_limit=5, tool_calls_limit=5),
+                )
+                text_messages.append("AI: " + result.output)
+                self.save_data(request.chat_id, text_messages, is_in_db)
+                return ChatResponse(
+                    message="", base_random_keys=[], member_random_keys=[result.output]
+                )
+
+            return ChatResponse(
+                message="",
+                base_random_keys=[],
+                member_random_keys=[],
             )
-            text_messages.append("AI: " + result.output.message)
-            self.save_data(request.chat_id, text_messages, is_in_db)
-            return result.output
+
         except UsageLimitExceeded as e:
             raise Exception("Usage limit exceeded")
 
@@ -392,7 +445,7 @@ class ImageMappingAgent:
             )
 
             result.output.message = ""
-            result.output.base_random_keys = []
+            result.output.member_random_keys = []
             return result.output
         except UsageLimitExceeded as e:
             raise Exception("Usage limit exceeded")

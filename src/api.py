@@ -70,6 +70,9 @@ def chat(req: ChatRequest, credentials: HTTPBasicCredentials = Depends(basic_aut
     try:
         log_handler("request_logs.json", {"request": req.model_dump()})
         if chat_check(req.chat_id):
+            log_handler(
+                "request_logs.json", {"request": "chat_id exists. redirecting..."}
+            )
             result = member_find_agent.process(req, is_in_db=True)
             log_handler("response_logs.json", {"response": result.model_dump()})
             return result

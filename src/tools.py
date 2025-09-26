@@ -141,6 +141,28 @@ def get_cities_dict(parquet_path, cache_path):
     return cities_dict
 
 
+def get_brands_dict(parquet_path, cache_path):
+    if os.path.exists(cache_path):
+        print(f"Loading {cache_path} from cache...")
+        with open(cache_path, "rb") as f:
+            return pickle.load(f)
+
+    print(f"Processing {parquet_path}...")
+
+    BRANDS = pd.read_parquet(parquet_path)
+    brands_dict = {}
+    for _, row in BRANDS.iterrows():
+        brand_row = row.to_dict()
+        brand_id = brand_row.pop("id")
+        brands_dict[brand_id] = {k: clean_value(v) for k, v in brand_row.items()}
+
+    print(f"Saving {cache_path} to cache...")
+    with open(cache_path, "wb") as f:
+        pickle.dump(brands_dict, f)
+
+    return brands_dict
+
+
 products = get_products_dict(
     os.path.join(PARQUET_DIR, "base_products.parquet"),
     os.path.join(PARQUET_DIR, "products_dict.pkl"),
@@ -156,6 +178,10 @@ shops = get_shops_dict(
 cities = get_cities_dict(
     os.path.join(PARQUET_DIR, "cities.parquet"),
     os.path.join(PARQUET_DIR, "cities_dict.pkl"),
+)
+brands = get_brands_dict(
+    os.path.join(PARQUET_DIR, "brands.parquet"),
+    os.path.join(PARQUET_DIR, "brands_dict.pkl"),
 )
 
 # ---------------------------
@@ -211,84 +237,9 @@ def product_search(product_name: str, top_k: int = 5) -> list[dict]:
         if pid in products:
             prod = copy(products[pid])
             prod["random_key"] = pid
-            p_mem = []
-            for m in prod["members"]:
-                tmp = copy(members[m])
-                tmp.pop("base_random_key")
-                tmp["member_random_key"] = m
-                tmp["city"] = cities[shops[tmp["shop_id"]]["city_id"]]["name"]
-                tmp["score"] = shops[tmp["shop_id"]]["score"]
-                tmp["has_warranty"] = shops[tmp["shop_id"]]["has_warranty"]
-                tmp.pop("shop_id")
-                p_mem.append(tmp)
-            prod["members"] = p_mem
-            results.append(prod)
-
-    log_handler("product_search.json", {"results": results})
-    return results
-
-
-def incomplete_product_search(
-    product_name: str, brand: str = "", category: str = "", top_k: int = 20
-) -> list[dict]:
-    log_handler(
-        "incomplete_product_search.json",
-        {
-            "product_name": product_name,
-            "brand": brand,
-            "category": category,
-            "top_k": top_k,
-        },
-    )
-
-    try:
-        response = client.embeddings.create(
-            model=TEXT_MODEL_NAME, input=product_name + ", " + brand + ", " + category
-        )
-        q_emb = response.data[0].embedding
-    except Exception as e:
-        try:
-            logfire.error(f"Embedding API error: {e}")
-        except Exception:
-            print(f"Embedding API error: {e}")
-        return []
-
-    # Convert embedding to string for SQL
-    q_emb_str = "[" + ",".join([str(x) for x in q_emb]) + "]"
-
-    conn = None
-    try:
-        conn = get_db_connection()
-        cur = conn.cursor()
-
-        cur.execute(
-            """
-            SELECT id
-            FROM products_embeddings
-            ORDER BY embedding <=> %s
-            LIMIT %s
-            """,
-            (q_emb_str, top_k),
-        )
-        product_ids = [row[0] for row in cur.fetchall()]
-
-        cur.close()
-
-    except Exception as e:
-        try:
-            logfire.error(f"Database query error: {e}")
-        except Exception:
-            print(f"Database query error: {e}")
-        return []
-    finally:
-        if conn:
-            return_db_connection(conn)
-
-    results = []
-    for pid in product_ids:
-        if pid in products:
-            prod = copy(products[pid])
-            prod["random_key"] = pid
+            if prod["brand_id"] != -1 and prod["brand_id"] in brands:
+                prod["brand"] = brands[prod["brand_id"]]["title"]
+            prod.pop("brand_id")
             p_mem = []
             for m in prod["members"]:
                 tmp = copy(members[m])
