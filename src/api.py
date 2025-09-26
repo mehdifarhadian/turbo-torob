@@ -101,13 +101,12 @@ def download():
             "request_logs.json",
             "product_search.json",
             "response_logs.json",
-            "calc_avg.json",
-            "calc_max.json",
-            "calc_min.json",
-            "calc_sum.json",
-            "filter_by_warranty.json",
-            "filter_by_city.json",
+            "price_avg.json",
+            "price_max.json",
+            "price_min.json",
+            "count_members.json",
             "image_search.json",
+            "filtered_search.json",
         ]
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zipf:
             for file_name in files:
@@ -139,13 +138,12 @@ def truncate_logs():
             "request_logs.json",
             "product_search.json",
             "response_logs.json",
-            "calc_avg.json",
-            "calc_max.json",
-            "calc_min.json",
-            "calc_sum.json",
-            "filter_by_warranty.json",
-            "filter_by_city.json",
+            "price_avg.json",
+            "price_max.json",
+            "price_min.json",
+            "count_members.json",
             "image_search.json",
+            "filtered_search.json",
         ]
         for file_name in files:
             file_path = os.path.join(LOGS_DIR, file_name)

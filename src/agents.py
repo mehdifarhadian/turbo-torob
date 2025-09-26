@@ -23,6 +23,7 @@ from src.tools import (
     price_max,
     count_members,
     image_search,
+    filtered_products,
 )
 from src.logger import log_handler
 from src.db_connector import get_db_connection, return_db_connection
@@ -126,11 +127,6 @@ class MemberShopSearchAgent:
                     description="Search for a product by name or attributes and return its base random key(s).",
                 ),
                 Tool(
-                    name="calc_avg",
-                    function=calc_avg,
-                    description="Calculate the average of a list of numbers.",
-                ),
-                Tool(
                     name="price_avg",
                     function=price_avg,
                     description="Calculate the average member's price by a product key and can filter members by city, warranty and score.",
@@ -153,12 +149,23 @@ class MemberShopSearchAgent:
             ],
         )
 
+    def check_numeric(self, text: str) -> bool:
+        try:
+            float(text)
+            return True
+        except ValueError:
+            return False
+
     def process(self, request: ChatRequest) -> ChatResponse:
         try:
-            result = self.agent.run_sync(
-                request.messages[-1].content,
-                usage_limits=UsageLimits(request_limit=6, tool_calls_limit=5),
-            )
+            for i in range(3):
+                result = self.agent.run_sync(
+                    request.messages[-1].content,
+                    usage_limits=UsageLimits(request_limit=5, tool_calls_limit=10),
+                )
+                if i < 2 and not self.check_numeric(result.output.message):
+                    continue
+                break
             return result.output
         except UsageLimitExceeded as e:
             raise Exception("Usage limit exceeded")
@@ -182,9 +189,9 @@ class MemberFindAgent:
             system_prompt=prompts.Member_Find_Third_Agent_Prompt,
             tools=[
                 Tool(
-                    name="product_search",
-                    function=product_search,
-                    description="Search for a product by name or attributes and return its base random key(s).",
+                    name="filtered_products",
+                    function=filtered_products,
+                    description="Filter products by attributes and return their details.",
                 ),
             ],
         )
@@ -193,9 +200,9 @@ class MemberFindAgent:
             system_prompt=prompts.Member_Find_Fourth_Agent_Prompt,
             tools=[
                 Tool(
-                    name="product_search",
-                    function=product_search,
-                    description="Search for a product by name or attributes and return its base random key(s).",
+                    name="filtered_products",
+                    function=filtered_products,
+                    description="Filter products by attributes and return their details.",
                 ),
             ],
         )

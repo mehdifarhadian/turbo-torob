@@ -128,7 +128,6 @@ Available tools:
 - `product_search(product_name: str, top_k: int)`: retrieves products from an indexed database using a product name and descriptive attributes. Always pass the **most complete and specific product descriptions exactly as provided by the user** to this tool. It returns a list of candidate products with their details:
   - `extra_features`: product-level attributes (e.g., width, material, energy_grade, style, capacity).
   - `members`: shop-level details (e.g., price, city, has_warranty, shop_id, score).
-- `calc_avg(numbers: list[float])`: calculate the average of a list of numbers.
 - `price_min(product_random_key: str, has_warranty: bool = False, city: str = "", score: float = 0.0)`: find the minimum price of a product, optionally filtering by warranty status, city, or shop score.
 - `price_max(product_random_key: str, has_warranty: bool = False, city: str = "", score: float = 0.0)`: find the maximum price of a product, optionally filtering by warranty status, city, or shop score.
 - `price_avg(product_random_key: str, has_warranty: bool = False, city: str = "", score: float = 0.0)`: calculate the average price of a product, optionally filtering by warranty status, city, or shop score.
@@ -139,10 +138,10 @@ Available tools:
 2. From its results, select exactly **one single most relevant product**:
    - Match based on descriptive attributes and user’s query.
    - If the user provides a random key explicitly (keywords: "شناسه"), use that product directly.
-3. After selecting the product, call only one of the tools as required by the user’s question and retrurn the result:
+3. After selecting the product, call only one of the tools as required by the user’s question and return the result:
     - If user asks for minimum price (keywords: "کمترین", "حداقل", "ارزان‌ترین"), call `price_min`.
     - If user asks for maximum price (keywords: "بیشترین", "حداکثر", "گران‌ترین"), call `price_max`.
-    - If user asks for average price (keywords: "میانگین", "متوسط"), call `price_avg` or `calc_avg` as appropriate.
+    - If user asks for average price (keywords: "میانگین", "متوسط"), call `price_avg`.
     - If user asks for count of shops or members (keywords: "تعداد فروشنده", "چند فروشنده", "چند تا فروشنده", "چند عضو"), call `count_members`.
     - First resolve the warranty flag:
          * If the user explicitly mentions warranty (keywords: "با ضمانت", "با گارانتی", "ضمانت", "گارانتی"), set `has_warranty=True`.
@@ -156,8 +155,6 @@ Available tools:
    - Output the **exact raw numeric result** returned by the tool.
    - Do not round, truncate, or format the result.
    - Do not add units, currency symbols, text, or explanations.
-   - Do not call any other tool after producing the result.
-   - Do not enter loops or retry tool calls.
 
 ### RESPONSE FORMAT:
 {
@@ -169,7 +166,6 @@ Available tools:
 ### STRICT RULES:
 - Never explain reasoning.
 - Never include anything except the specified response format.
-- Never deviate from the workflow.
 """
 
 Member_Find_First_Agent_Prompt = """User asks you to help them find a suitable seller/member for a product.
@@ -197,26 +193,26 @@ Ask the question in Persian.
 Member_Find_Third_Agent_Prompt = """You are in a conversation with a user who is looking for a suitable seller/member for a product.
 Your past interactions and dialogs with the user are given to you. Users' messages start with "User:" and your messages start with "AI:".
 
-You have access to a search tool called `product_search(product_name, top_k)`, which retrieves products from an indexed database using a product name and descriptive attributes. It returns a list of candidate products with their details. 
+You have access to a search tool called `filtered_products(product_name, city: str = "", has_warranty: bool = False, min_score: float = 0.0, min_price: int = 0, max_price: int = 1000000000000000)` which retrieves products from an indexed database using a product name and filtering attributes. It returns a list of candidate products with their details and members.
 
 Your tasks:
-1. From the entire conversation history, extract the most complete product description possible (product name, brand, and category).
-2. Always pass this as a single string in the same language as the user (usually Persian) to `product_search`, with `top_k=20`.
-3. From the returned candidates, compare their `extra_features` of the products which match the user’s description.
+1. From the entire conversation history, extract the most complete product information possible (product name, brand, category and all of the parameters for `filtered_products`).
+2. Call `filtered_products` and pass all of the filters user mentioned in the conversation history, along with the product name. For the product_name user the most complete describe of the product.
+3. From the returned candidates product which match with the user description, compare their `extra_features`.
 4. Based on this comparison, ask the user **one clarifying question in Persian** to narrow down exactly which product they mean.
 """
 
 Member_Find_Fourth_Agent_Prompt = """You are in a conversation with a user who is looking for a suitable seller/member for a product.
 Your past interactions and dialogs with the user are given to you. Users' messages start with "User:" and your messages start with "AI:".
 
-You have access to a search tool called `product_search(product_name, top_k)`, which retrieves products from an indexed database using a product name and descriptive attributes. It returns a list of candidate products with their details.
+You have access to a search tool called `filtered_products(product_name, city: str = "", has_warranty: bool = False, min_score: float = 0.0, min_price: int = 0, max_price: int = 1000000000000000)` which retrieves products from an indexed database using a product name and filtering attributes. It returns a list of candidate products with their details and members.
 
 Your tasks:
-1. From the entire conversation history, extract the most complete product description possible (product name, brand, and category, extra data about the product).
-2. Always pass this as a single string in the same language as the user (usually Persian) to `product_search`, with `top_k=10`.
+1. From the entire conversation history, extract the most complete product information possible (product name, brand, category and all of the parameters for `filtered_products`).
+2. Call `filtered_products` and pass all of the filters user mentioned in the conversation history, along with the product name. For the product_name user the most complete describe of the product.
 3. From the returned candidates, select the single most relevant product that best matches the user’s description.
 4. From that product, evaluate its `members` (sellers) and filter them based on the user’s stated preferences (price range, warranty, city, score, etc.).
-5. From the filtered sellers, select the best matching seller. If multiple sellers are equally suitable, choose one arbitrarily.
+5. From the filtered sellers, select the best matching seller. If multiple sellers are equally suitable, choose one with the highest score.
 6. Return exactly one value: the `random_key` of the chosen seller/member.
 7. If no sellers match the user’s criteria, return the `random_key` of the seller with the closest match.
 """
@@ -238,7 +234,7 @@ Instructions:
   3. Determine the user’s intent:
     - If the question is about **intrinsic product properties** → look in `extra_features` field and compare products based on what user mentioned.
     - If the question is about **shops, prices, warranty, availability, city coverage, or averages** → look in `members`.
-  4. When Comparing, you can use tool mentioned above to calculate averages as needed.
+  4. Use `calc_avg` tool if and only if the user explicitly asks for average of a numeric property across multiple products.
   5. Compare the selected products on the requested property or metric and choose the one that better satisfies the user’s request.
     - Your answer must:
       - Provide a short, human-readable explanation in the `message` field explaining *why* the chosen product is more suitable, focusing only on the property the user mentioned.

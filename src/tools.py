@@ -18,7 +18,6 @@ load_dotenv()
 PARQUET_DIR = "data"
 TEXT_MODEL_NAME = "text-embedding-3-small"
 IMAGE_MODEL_NAME = "clip-ViT-L-14"
-LOGS_DIR = "data/logs"
 
 TOROB_API_KEY = os.getenv("TOROB_API_KEY")
 TOROB_API_URL = os.getenv("TOROB_API_URL")
@@ -254,6 +253,130 @@ def product_search(product_name: str, top_k: int = 5) -> list[dict]:
             results.append(prod)
 
     log_handler("product_search.json", {"results": results})
+    return results
+
+
+def filtered_products(
+    product_name: str,
+    city: str = "",
+    has_warranty: bool = False,
+    min_score: float = 0.0,
+    min_price: int = 0,
+    max_price: int = 1000000000000000,
+) -> list[dict]:
+    log_handler("filtered_search.json", {"product_name": product_name, "top_k": 20})
+
+    try:
+        response = client.embeddings.create(model=TEXT_MODEL_NAME, input=product_name)
+        q_emb = response.data[0].embedding
+    except Exception as e:
+        try:
+            logfire.error(f"Embedding API error: {e}")
+        except Exception:
+            print(f"Embedding API error: {e}")
+        return []
+
+    # Convert embedding to string for SQL
+    q_emb_str = "[" + ",".join([str(x) for x in q_emb]) + "]"
+
+    conn = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # Build the filtering conditions for members table
+        conditions = []
+        params = []  # Start empty, add embedding at the end
+
+        if city:
+            conditions.append("m.city = %s")
+            params.append(city)
+
+        if has_warranty:
+            conditions.append("m.warranty = %s")
+            params.append(has_warranty)
+
+        if min_score > 0.0:
+            conditions.append("m.score >= %s")
+            params.append(min_score)
+
+        conditions.append("m.price >= %s")
+        params.append(min_price)
+
+        conditions.append("m.price <= %s")
+        params.append(max_price)
+
+        # Add embedding parameter at the end for ORDER BY clause
+        params.append(q_emb_str)
+
+        # Build the WHERE clause for member filtering
+        where_clause = ""
+        if conditions:
+            where_clause = "WHERE " + " AND ".join(conditions)
+
+        # Single query using EXISTS subquery - much more efficient
+        query = f"""
+            SELECT pe.id
+            FROM products_embeddings pe
+            WHERE EXISTS (
+                SELECT 1 
+                FROM members m 
+                WHERE m.product_id = pe.id 
+                {where_clause.replace('WHERE ', 'AND ' if where_clause else '')}
+            )
+            ORDER BY pe.embedding <=> %s
+            LIMIT 20
+        """
+
+        cur.execute(query, params)
+        product_ids = [row[0] for row in cur.fetchall()]
+        cur.close()
+    except Exception as e:
+        try:
+            print(f"Database query error: {e}")
+            logfire.error(f"Database query error: {e}")
+        except Exception:
+            print(f"Database query error: {e}")
+        return []
+    finally:
+        if conn:
+            return_db_connection(conn)
+
+    results = []
+    for pid in product_ids:
+        if pid in products:
+            prod = copy(products[pid])
+            prod["random_key"] = pid
+            if prod["brand_id"] != -1 and prod["brand_id"] in brands:
+                prod["brand"] = brands[prod["brand_id"]]["title"]
+            prod.pop("brand_id")
+            p_mem = []
+            for m in prod["members"]:
+                tmp = copy(members[m])
+                tmp.pop("base_random_key")
+                tmp["member_random_key"] = m
+                tmp["city"] = cities[shops[tmp["shop_id"]]["city_id"]]["name"]
+                tmp["score"] = shops[tmp["shop_id"]]["score"]
+                tmp["has_warranty"] = shops[tmp["shop_id"]]["has_warranty"]
+                tmp.pop("shop_id")
+                if city and tmp["city"] != city:
+                    continue
+                if has_warranty and not tmp["has_warranty"]:
+                    continue
+                if min_score > 0.0 and tmp["score"] < min_score:
+                    continue
+                if (
+                    "price" in tmp
+                    and tmp["price"] is not None
+                    and (tmp["price"] < min_price or tmp["price"] > max_price)
+                ):
+                    continue
+
+                p_mem.append(tmp)
+            prod["members"] = p_mem
+            results.append(prod)
+
+    log_handler("filtered_search.json", {"results": results})
     return results
 
 
