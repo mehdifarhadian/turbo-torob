@@ -24,8 +24,7 @@ LOGS_DIR = "data/logs"
 TOROB_API_KEY = os.getenv("TOROB_API_KEY")
 TOROB_API_URL = os.getenv("TOROB_API_URL")
 client = OpenAI(api_key=TOROB_API_KEY, base_url=TOROB_API_URL)
-_device = "cuda" if torch.cuda.is_available() else "cpu"
-_model = SentenceTransformer(IMAGE_MODEL_NAME, device=_device)
+_model = SentenceTransformer(IMAGE_MODEL_NAME, device="cpu")
 
 # Prepare parquet data
 
