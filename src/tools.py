@@ -10,7 +10,6 @@ from src.logger import log_handler
 from copy import copy
 from src.db_connector import get_db_connection, return_db_connection
 from PIL import Image
-import torch
 from sentence_transformers import SentenceTransformer
 
 load_dotenv()
